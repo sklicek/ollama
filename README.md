@@ -76,4 +76,4 @@ OLLAMA_ORIGINS="*" ollama serve
 
 ## Lizenz
 
-Keine Lizenz angegeben. Falls du das Projekt veröffentlichen möchtest, ergänze eine passende `LICENSE`-Datei (z. B. MIT).
+Dieses Projekt steht unter der [MIT-Lizenz](LICENSE).
