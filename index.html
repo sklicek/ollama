@@ -1,0 +1,799 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Ollama Chat (lokal)</title>
+  <style>
+    :root {
+      --bg: #f6f7fb;
+      --panel: #ffffff;
+      --border: #d9deea;
+      --text: #1f2937;
+      --muted: #6b7280;
+      --accent: #2563eb;
+      --accent-hover: #1d4ed8;
+      --user: #e8f0ff;
+      --assistant: #f3f4f6;
+      --danger: #b91c1c;
+      --ok: #166534;
+      --radius: 10px;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+      --sans: system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: var(--sans);
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.4;
+    }
+    .wrap {
+      max-width: 980px;
+      margin: 0 auto;
+      padding: 24px 16px 32px;
+    }
+    header {
+      margin-bottom: 18px;
+    }
+    h1 {
+      margin: 0 0 6px;
+      font-size: 1.7rem;
+      font-weight: 700;
+    }
+    .subtitle {
+      margin: 0;
+      color: var(--muted);
+      font-size: 0.95rem;
+    }
+    .panel {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 16px;
+      margin-bottom: 16px;
+    }
+    .settings {
+      display: grid;
+      grid-template-columns: 1fr 220px auto;
+      gap: 12px;
+      align-items: end;
+    }
+    label {
+      display: block;
+      font-size: 0.85rem;
+      font-weight: 600;
+      margin-bottom: 6px;
+      color: #374151;
+    }
+    input[type="text"], select, textarea {
+      width: 100%;
+      border: 1px solid #cfd6e4;
+      border-radius: 8px;
+      padding: 10px 12px;
+      font: inherit;
+      color: var(--text);
+      background: #fff;
+    }
+    input[type="text"]:focus, select:focus, textarea:focus {
+      outline: 2px solid #bfdbfe;
+      border-color: #93c5fd;
+    }
+    textarea {
+      min-height: 110px;
+      resize: vertical;
+      line-height: 1.5;
+    }
+    button {
+      border: 0;
+      border-radius: 8px;
+      padding: 10px 16px;
+      font: inherit;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.15s ease, opacity 0.15s ease;
+    }
+    button:disabled {
+      opacity: 0.6;
+      cursor: not-allowed;
+    }
+    .btn-primary {
+      background: var(--accent);
+      color: #fff;
+    }
+    .btn-primary:hover:not(:disabled) { background: var(--accent-hover); }
+    .btn-secondary {
+      background: #eef2f7;
+      color: #374151;
+      border: 1px solid #d7deea;
+    }
+    .btn-secondary:hover:not(:disabled) { background: #e5eaf2; }
+    .btn-row {
+      display: flex;
+      gap: 10px;
+      align-items: center;
+      flex-wrap: wrap;
+      margin-top: 12px;
+    }
+    .file-row {
+      display: flex;
+      gap: 10px;
+      align-items: center;
+      flex-wrap: wrap;
+      margin-top: 10px;
+    }
+    .file-row input[type="file"] {
+      flex: 1;
+      min-width: 220px;
+      font-size: 0.9rem;
+      color: var(--muted);
+    }
+    .file-info {
+      margin-top: 8px;
+      font-size: 0.85rem;
+      color: var(--muted);
+      min-height: 1.1em;
+    }
+    .file-info .file-name {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      background: #f1f5f9;
+      border: 1px solid #dbe3ef;
+      border-radius: 6px;
+      padding: 4px 8px;
+      color: #374151;
+    }
+    .file-info .remove-file {
+      background: transparent;
+      border: 0;
+      color: #6b7280;
+      padding: 0 2px;
+      font-size: 0.9rem;
+      line-height: 1;
+      cursor: pointer;
+      border-radius: 4px;
+    }
+    .file-info .remove-file:hover {
+      color: #b91c1c;
+      background: #fee2e2;
+    }
+    .attachment-badge {
+      display: inline-block;
+      margin-top: 8px;
+      font-size: 0.78rem;
+      color: #475569;
+      background: #eef2f7;
+      border: 1px solid #dbe3ef;
+      border-radius: 999px;
+      padding: 2px 8px;
+    }
+    .status {
+      font-size: 0.9rem;
+      color: var(--muted);
+      min-height: 1.2em;
+      margin-top: 10px;
+    }
+    .status.error { color: var(--danger); }
+    .status.ok { color: var(--ok); }
+    #chat {
+      min-height: 320px;
+      max-height: 60vh;
+      overflow-y: auto;
+      padding: 14px;
+      background: #fbfcfe;
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+    }
+    .empty {
+      color: var(--muted);
+      text-align: center;
+      padding: 48px 16px;
+      font-size: 0.95rem;
+    }
+    .msg {
+      margin-bottom: 14px;
+      padding: 12px 14px;
+      border-radius: 10px;
+      border: 1px solid #e5e7eb;
+      white-space: pre-wrap;
+      word-wrap: break-word;
+    }
+    .msg:last-child { margin-bottom: 0; }
+    .msg .role {
+      display: block;
+      font-size: 0.75rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      margin-bottom: 6px;
+      color: #4b5563;
+    }
+    .msg.user {
+      background: var(--user);
+      border-color: #d7e5ff;
+    }
+    .msg.assistant {
+      background: var(--assistant);
+    }
+    .msg.error {
+      background: #fef2f2;
+      border-color: #fecaca;
+      color: #991b1b;
+    }
+    .meta {
+      margin-top: 10px;
+      font-size: 0.82rem;
+      color: var(--muted);
+      min-height: 1.1em;
+    }
+    .footer-note {
+      margin-top: 14px;
+      font-size: 0.82rem;
+      color: var(--muted);
+    }
+    code {
+      font-family: var(--mono);
+      font-size: 0.9em;
+      background: #f1f5f9;
+      padding: 1px 5px;
+      border-radius: 4px;
+    }
+    @media (max-width: 760px) {
+      .settings { grid-template-columns: 1fr; }
+      .btn-row { align-items: stretch; }
+      .btn-row button { width: 100%; }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <h1>Ollama Chat</h1>
+      <p class="subtitle">Lokale Kommunikation mit deiner Ollama-Instanz über die HTTP-API.</p>
+    </header>
+
+    <div class="panel">
+      <div class="settings">
+        <div>
+          <label for="baseUrl">Ollama URL</label>
+          <input type="text" id="baseUrl" value="http://localhost:11434" spellcheck="false">
+        </div>
+        <div>
+          <label for="model">Modell</label>
+          <select id="model">
+            <option value="">— Modelle laden —</option>
+          </select>
+        </div>
+        <div>
+          <button id="loadModelsBtn" class="btn-secondary" type="button">Modelle laden</button>
+        </div>
+      </div>
+      <div id="status" class="status">Bereit.</div>
+    </div>
+
+    <div class="panel">
+      <div id="chat" aria-live="polite">
+        <div class="empty" id="emptyState">Noch keine Nachrichten. Wähle ein Modell und schreibe eine Nachricht.</div>
+      </div>
+      <div id="meta" class="meta"></div>
+    </div>
+
+    <div class="panel">
+      <label for="prompt">Nachricht</label>
+      <textarea id="prompt" placeholder="Schreibe eine Nachricht an das Modell... (optional mit Datei)"></textarea>
+      <div class="file-row">
+        <div style="flex:1; min-width:220px;">
+          <label for="fileInput">Datei anhängen (optional)</label>
+          <input type="file" id="fileInput">
+        </div>
+        <div>
+          <button id="removeFileBtn" class="btn-secondary" type="button" style="display:none;">Datei entfernen</button>
+        </div>
+      </div>
+      <div id="fileInfo" class="file-info">Keine Datei ausgewählt. Textdateien werden als Inhalt mitgesendet, Bilder als Bild-Input (für Vision-Modelle).</div>
+      <div class="btn-row">
+        <button id="sendBtn" class="btn-primary" type="button">Senden</button>
+        <button id="stopBtn" class="btn-secondary" type="button" disabled>Stoppen</button>
+        <button id="clearBtn" class="btn-secondary" type="button">Chat leeren</button>
+      </div>
+      <p class="footer-note">
+        Hinweis: Diese Seite muss Ollama erreichen können. Falls du sie als Datei öffnest und CORS-Fehler siehst,
+        starte sie über einen lokalen Webserver oder erlaube den Ursprung in Ollama (z.&nbsp;B. <code>OLLAMA_ORIGINS</code>).
+        Für Bilder brauchst du ein Vision-Modell (z.&nbsp;B. <code>llava</code>).
+      </p>
+    </div>
+  </div>
+
+  <script>
+    // --- Zustand ---
+    const messages = []; // { role: 'user'|'assistant', content: string, images?: string[] }
+    let abortController = null;
+    let selectedFile = null; // { name, type, size, kind: 'image'|'text', content: string, dataUrl?: string }
+
+    // --- Elemente ---
+    const baseUrlInput = document.getElementById('baseUrl');
+    const modelSelect = document.getElementById('model');
+    const loadModelsBtn = document.getElementById('loadModelsBtn');
+    const statusEl = document.getElementById('status');
+    const chatEl = document.getElementById('chat');
+    const emptyStateEl = document.getElementById('emptyState');
+    const metaEl = document.getElementById('meta');
+    const promptInput = document.getElementById('prompt');
+    const fileInput = document.getElementById('fileInput');
+    const fileInfoEl = document.getElementById('fileInfo');
+    const removeFileBtn = document.getElementById('removeFileBtn');
+    const sendBtn = document.getElementById('sendBtn');
+    const stopBtn = document.getElementById('stopBtn');
+    const clearBtn = document.getElementById('clearBtn');
+
+    function getBaseUrl() {
+      return baseUrlInput.value.trim().replace(/\/+$/, '');
+    }
+
+    function setStatus(text, type) {
+      statusEl.textContent = text;
+      statusEl.className = 'status' + (type ? ' ' + type : '');
+    }
+
+    function setBusy(busy) {
+      sendBtn.disabled = busy;
+      loadModelsBtn.disabled = busy;
+      stopBtn.disabled = !busy;
+      promptInput.disabled = busy;
+      modelSelect.disabled = busy;
+      baseUrlInput.disabled = busy;
+      fileInput.disabled = busy;
+      removeFileBtn.disabled = busy;
+    }
+
+    function ensureEmptyState() {
+      const hasMessages = chatEl.querySelector('.msg');
+      emptyStateEl.style.display = hasMessages ? 'none' : 'block';
+    }
+
+    function formatBytes(bytes) {
+      if (bytes < 1024) return bytes + ' B';
+      if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB';
+      return (bytes / (1024 * 1024)).toFixed(1) + ' MB';
+    }
+
+    function isImageFile(file) {
+      return /^image\/(png|jpe?g|webp|gif|bmp)$/i.test(file.type || '');
+    }
+
+    function isProbablyTextFile(file) {
+      if (/^text\//i.test(file.type || '')) return true;
+      return /\.(txt|md|markdown|csv|tsv|json|xml|html?|css|js|mjs|cjs|ts|tsx|jsx|py|java|c|cpp|h|hpp|cs|go|rs|rb|php|sh|bash|zsh|yaml|yml|toml|ini|cfg|conf|log|sql|svg)$/i.test(file.name || '');
+    }
+
+    function readFileAsDataURL(file) {
+      return new Promise(function (resolve, reject) {
+        const reader = new FileReader();
+        reader.onload = function () { resolve(String(reader.result || '')); };
+        reader.onerror = function () { reject(new Error('Datei konnte nicht gelesen werden.')); };
+        reader.readAsDataURL(file);
+      });
+    }
+
+    function readFileAsText(file) {
+      return new Promise(function (resolve, reject) {
+        const reader = new FileReader();
+        reader.onload = function () { resolve(String(reader.result || '')); };
+        reader.onerror = function () { reject(new Error('Datei konnte nicht gelesen werden.')); };
+        reader.readAsText(file);
+      });
+    }
+
+    function updateFileInfo() {
+      if (!selectedFile) {
+        fileInfoEl.textContent = 'Keine Datei ausgewählt. Textdateien werden als Inhalt mitgesendet, Bilder als Bild-Input (für Vision-Modelle).';
+        removeFileBtn.style.display = 'none';
+        return;
+      }
+      const kindLabel = selectedFile.kind === 'image' ? 'Bild' : 'Text';
+      fileInfoEl.innerHTML = '';
+      const badge = document.createElement('span');
+      badge.className = 'file-name';
+      badge.textContent = selectedFile.name + ' (' + kindLabel + ', ' + formatBytes(selectedFile.size) + ')';
+      fileInfoEl.appendChild(badge);
+      removeFileBtn.style.display = 'inline-block';
+    }
+
+    async function handleFileSelection() {
+      const file = fileInput.files && fileInput.files[0];
+      if (!file) {
+        selectedFile = null;
+        updateFileInfo();
+        return;
+      }
+
+      const maxTextSize = 2 * 1024 * 1024;   // 2 MB für Text
+      const maxImageSize = 10 * 1024 * 1024; // 10 MB für Bilder
+
+      try {
+        if (isImageFile(file)) {
+          if (file.size > maxImageSize) {
+            throw new Error('Bild ist zu groß (max. ' + formatBytes(maxImageSize) + ').');
+          }
+          const dataUrl = await readFileAsDataURL(file);
+          // Ollama erwartet base64 ohne "data:...;base64," Prefix
+          const base64 = dataUrl.split(',')[1] || '';
+          if (!base64) throw new Error('Bild konnte nicht in Base64 umgewandelt werden.');
+          selectedFile = {
+            name: file.name,
+            type: file.type || 'image/*',
+            size: file.size,
+            kind: 'image',
+            content: base64,
+            dataUrl: dataUrl
+          };
+          setStatus('Bild ausgewählt: ' + file.name, 'ok');
+        } else if (isProbablyTextFile(file)) {
+          if (file.size > maxTextSize) {
+            throw new Error('Textdatei ist zu groß (max. ' + formatBytes(maxTextSize) + ').');
+          }
+          const text = await readFileAsText(file);
+          selectedFile = {
+            name: file.name,
+            type: file.type || 'text/plain',
+            size: file.size,
+            kind: 'text',
+            content: text
+          };
+          setStatus('Textdatei ausgewählt: ' + file.name, 'ok');
+        } else {
+          // Fallback: versuchen als Text zu lesen (z. B. unbekannte Endung)
+          if (file.size > maxTextSize) {
+            throw new Error('Dateityp nicht unterstützt oder Datei zu groß. Bitte eine Textdatei oder ein Bild verwenden.');
+          }
+          const text = await readFileAsText(file);
+          // Einfache Binär-Heuristik: viele Nullbytes => wahrscheinlich binär
+          const sample = text.slice(0, 2000);
+          let nulls = 0;
+          for (let i = 0; i < sample.length; i++) {
+            if (sample.charCodeAt(i) === 0) nulls++;
+          }
+          if (nulls > 0) {
+            throw new Error('Binäre Datei kann nicht als Text gelesen werden. Für Bilder nutze PNG/JPG/WebP/GIF.');
+          }
+          selectedFile = {
+            name: file.name,
+            type: file.type || 'application/octet-stream',
+            size: file.size,
+            kind: 'text',
+            content: text
+          };
+          setStatus('Datei als Text geladen: ' + file.name, 'ok');
+        }
+        updateFileInfo();
+      } catch (err) {
+        selectedFile = null;
+        fileInput.value = '';
+        updateFileInfo();
+        setStatus('Datei konnte nicht übernommen werden: ' + err.message, 'error');
+      }
+    }
+
+    function clearSelectedFile() {
+      selectedFile = null;
+      fileInput.value = '';
+      updateFileInfo();
+    }
+
+    function appendMessage(role, content, attachmentLabel) {
+      const div = document.createElement('div');
+      div.className = 'msg ' + (role === 'user' ? 'user' : role === 'error' ? 'error' : 'assistant');
+      const roleLabel = role === 'user' ? 'Du' : role === 'error' ? 'Fehler' : 'Assistent';
+      const roleEl = document.createElement('span');
+      roleEl.className = 'role';
+      roleEl.textContent = roleLabel;
+      const contentEl = document.createElement('div');
+      contentEl.className = 'content';
+      contentEl.textContent = content;
+      div.appendChild(roleEl);
+      div.appendChild(contentEl);
+      if (attachmentLabel) {
+        const badge = document.createElement('div');
+        badge.className = 'attachment-badge';
+        badge.textContent = 'Anhang: ' + attachmentLabel;
+        div.appendChild(badge);
+      }
+      chatEl.appendChild(div);
+      ensureEmptyState();
+      chatEl.scrollTop = chatEl.scrollHeight;
+      return contentEl;
+    }
+
+    function clearChat() {
+      messages.length = 0;
+      chatEl.querySelectorAll('.msg').forEach(function (el) { el.remove(); });
+      metaEl.textContent = '';
+      ensureEmptyState();
+      setStatus('Chat geleert.', '');
+    }
+
+    async function loadModels() {
+      const baseUrl = getBaseUrl();
+      if (!baseUrl) {
+        setStatus('Bitte eine gültige Ollama-URL eingeben.', 'error');
+        return;
+      }
+
+      setStatus('Lade Modelle...', '');
+      loadModelsBtn.disabled = true;
+      try {
+        const res = await fetch(baseUrl + '/api/tags', { method: 'GET' });
+        if (!res.ok) {
+          throw new Error('HTTP ' + res.status + ' ' + res.statusText);
+        }
+        const data = await res.json();
+        const models = Array.isArray(data.models) ? data.models : [];
+
+        const previous = modelSelect.value;
+        modelSelect.innerHTML = '';
+
+        if (models.length === 0) {
+          const opt = document.createElement('option');
+          opt.value = '';
+          opt.textContent = 'Keine Modelle gefunden';
+          modelSelect.appendChild(opt);
+          setStatus('Keine Modelle gefunden. Installiere z. B. eines mit "ollama pull llama3".', 'error');
+          return;
+        }
+
+        const placeholder = document.createElement('option');
+        placeholder.value = '';
+        placeholder.textContent = 'Modell auswählen...';
+        modelSelect.appendChild(placeholder);
+
+        models.forEach(function (m) {
+          const opt = document.createElement('option');
+          opt.value = m.name;
+          opt.textContent = m.name;
+          modelSelect.appendChild(opt);
+        });
+
+        // Vorherige Auswahl wiederherstellen, falls vorhanden
+        if (previous && models.some(function (m) { return m.name === previous; })) {
+          modelSelect.value = previous;
+        } else {
+          // Erstes Modell automatisch wählen
+          modelSelect.value = models[0].name;
+        }
+
+        setStatus(models.length + ' Modell(e) geladen.', 'ok');
+      } catch (err) {
+        setStatus('Modelle konnten nicht geladen werden: ' + err.message, 'error');
+        appendMessage('error',
+          'Verbindung zu Ollama fehlgeschlagen (' + err.message + ').\n' +
+          'Prüfe, ob Ollama läuft (' + baseUrl + ') und ob CORS für diese Seite erlaubt ist.'
+        );
+      } finally {
+        loadModelsBtn.disabled = false;
+      }
+    }
+
+    async function sendMessage() {
+      const baseUrl = getBaseUrl();
+      const model = modelSelect.value;
+      const prompt = promptInput.value.trim();
+
+      if (!baseUrl) {
+        setStatus('Bitte eine gültige Ollama-URL eingeben.', 'error');
+        return;
+      }
+      if (!model) {
+        setStatus('Bitte zuerst ein Modell auswählen.', 'error');
+        return;
+      }
+      if (!prompt && !selectedFile) {
+        setStatus('Bitte eine Nachricht eingeben oder eine Datei auswählen.', 'error');
+        return;
+      }
+
+      // Benutzer-Nachricht für Anzeige und API aufbauen
+      let displayText = prompt;
+      let apiContent = prompt;
+      let attachmentLabel = '';
+      const apiMessage = { role: 'user', content: '' };
+
+      if (selectedFile) {
+        attachmentLabel = selectedFile.name + ' (' + (selectedFile.kind === 'image' ? 'Bild' : 'Text') + ')';
+        if (selectedFile.kind === 'image') {
+          // Bild als Base64 für Ollama mitsenden
+          apiMessage.images = [selectedFile.content];
+          if (!apiContent) {
+            apiContent = 'Bitte analysiere die angehängte Datei.';
+            displayText = apiContent;
+          }
+        } else {
+          // Textdatei-Inhalt in die Nachricht einbetten
+          const fileBlock =
+            'Dateiname: ' + selectedFile.name + '\n' +
+            'Dateityp: ' + selectedFile.type + '\n' +
+            '--- Dateiinhalt Anfang ---\n' +
+            selectedFile.content +
+            '\n--- Dateiinhalt Ende ---';
+          if (apiContent) {
+            apiContent = apiContent + '\n\n' + fileBlock;
+          } else {
+            apiContent = 'Bitte analysiere die folgende Datei.\n\n' + fileBlock;
+            displayText = 'Bitte analysiere die folgende Datei.';
+          }
+        }
+      }
+
+      if (!displayText) {
+        displayText = '(Datei gesendet)';
+      }
+
+      apiMessage.content = apiContent;
+
+      // UI übernehmen
+      promptInput.value = '';
+      clearSelectedFile();
+      messages.push(apiMessage);
+      appendMessage('user', displayText, attachmentLabel);
+
+      const assistantContentEl = appendMessage('assistant', '');
+      let assistantText = '';
+      metaEl.textContent = '';
+
+      setBusy(true);
+      setStatus('Antwort wird generiert...', '');
+
+      abortController = new AbortController();
+      const startedAt = performance.now();
+
+      try {
+        const res = await fetch(baseUrl + '/api/chat', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            model: model,
+            messages: messages,
+            stream: true
+          }),
+          signal: abortController.signal
+        });
+
+        if (!res.ok) {
+          let detail = '';
+          try {
+            const errBody = await res.text();
+            detail = errBody ? ' - ' + errBody : '';
+          } catch (_) { /* ignore */ }
+          throw new Error('HTTP ' + res.status + ' ' + res.statusText + detail);
+        }
+
+        if (!res.body) {
+          throw new Error('Die Antwort enthält keinen lesbaren Stream.');
+        }
+
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = '';
+
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+
+          buffer += decoder.decode(value, { stream: true });
+          const lines = buffer.split('\n');
+          buffer = lines.pop(); // unvollständige Zeile behalten
+
+          for (const line of lines) {
+            const trimmed = line.trim();
+            if (!trimmed) continue;
+
+            let chunk;
+            try {
+              chunk = JSON.parse(trimmed);
+            } catch (parseErr) {
+              console.warn('Konnte JSON-Zeile nicht parsen:', trimmed, parseErr);
+              continue;
+            }
+
+            if (chunk.error) {
+              throw new Error(chunk.error);
+            }
+
+            if (chunk.message && typeof chunk.message.content === 'string') {
+              assistantText += chunk.message.content;
+              assistantContentEl.textContent = assistantText;
+              chatEl.scrollTop = chatEl.scrollHeight;
+            }
+
+            if (chunk.done) {
+              const seconds = ((performance.now() - startedAt) / 1000).toFixed(2);
+              const parts = ['Fertig in ' + seconds + ' s'];
+              if (typeof chunk.eval_count === 'number') {
+                parts.push('Tokens: ' + chunk.eval_count);
+              }
+              if (typeof chunk.total_duration === 'number') {
+                parts.push('Gesamt: ' + (chunk.total_duration / 1e9).toFixed(2) + ' s');
+              }
+              metaEl.textContent = parts.join(' · ');
+            }
+          }
+        }
+
+        // Restpuffer verarbeiten (falls letzte Zeile ohne Newline)
+        const tail = buffer.trim();
+        if (tail) {
+          try {
+            const chunk = JSON.parse(tail);
+            if (chunk.error) throw new Error(chunk.error);
+            if (chunk.message && typeof chunk.message.content === 'string') {
+              assistantText += chunk.message.content;
+              assistantContentEl.textContent = assistantText;
+            }
+          } catch (_) {
+            // ignorieren, wenn unvollständig
+          }
+        }
+
+        if (!assistantText) {
+          assistantText = '(Leere Antwort erhalten.)';
+          assistantContentEl.textContent = assistantText;
+        }
+
+        messages.push({ role: 'assistant', content: assistantText });
+        setStatus('Antwort erhalten.', 'ok');
+      } catch (err) {
+        if (err.name === 'AbortError') {
+          if (assistantText) {
+            messages.push({ role: 'assistant', content: assistantText + '\n\n[Antwort abgebrochen]' });
+            assistantContentEl.textContent = assistantText + '\n\n[Antwort abgebrochen]';
+          } else {
+            assistantContentEl.textContent = '[Antwort abgebrochen]';
+          }
+          setStatus('Generierung abgebrochen.', '');
+        } else {
+          const msg = 'Fehler: ' + err.message;
+          assistantContentEl.textContent = msg;
+          assistantContentEl.parentElement.classList.add('error');
+          assistantContentEl.parentElement.classList.remove('assistant');
+          // Fehlgeschlagene Assistant-Platzhalter-Nachricht nicht in den Verlauf übernehmen
+          // (die User-Nachricht bleibt, damit man es erneut versuchen kann)
+          setStatus(msg, 'error');
+        }
+      } finally {
+        setBusy(false);
+        abortController = null;
+        promptInput.focus();
+      }
+    }
+
+    function stopGeneration() {
+      if (abortController) {
+        abortController.abort();
+      }
+    }
+
+    // --- Events ---
+    loadModelsBtn.addEventListener('click', loadModels);
+    sendBtn.addEventListener('click', sendMessage);
+    stopBtn.addEventListener('click', stopGeneration);
+    clearBtn.addEventListener('click', clearChat);
+    fileInput.addEventListener('change', handleFileSelection);
+    removeFileBtn.addEventListener('click', function () {
+      clearSelectedFile();
+      setStatus('Dateiauswahl entfernt.', '');
+    });
+
+    // Strg+Enter zum Senden
+    promptInput.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+        e.preventDefault();
+        if (!sendBtn.disabled) sendMessage();
+      }
+    });
+
+    // Beim Laden automatisch Modelle versuchen zu laden
+    loadModels();
+  </script>
+</body>
+</html>
