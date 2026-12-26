@@ -4,6 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Ollama Chat (lokal)</title>
+
   <style>
     :root {
       --bg: #f6f7fb;
@@ -606,6 +607,43 @@
       }
     }
 
+    //markdown in html konvertieren
+    function convertMarkdown(markdown) {
+        // Überschriften
+        markdown = markdown.replace(/^(#{1,6})\s+(.*)$/gm, '<h$1>$2</h$1>');
+
+        // Links
+        markdown = markdown.replace(/\[(.*?)\]\((.*?)\)/g, '<a href="$2">$1</a>');
+
+        // Fett
+        markdown = markdown.replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>');
+
+        // Kursiv
+        markdown = markdown.replace(/\*(.*?)\*/g, '<em>$1</em>');
+
+        // Liste
+        markdown = markdown.replace(/^\s*-\s+(.*)$/gm, '<li>$1</li>');
+        markdown = markdown.replace(/^\s*1\.\s+(.*)$/gm, '<li>$1</li>');
+        markdown = markdown.replace(/<li>(.*?)<\/li>/g, '<ul>$1</ul>');
+
+        // Absätze
+        markdown = markdown.replace(/\n\n/g, '</p><p>');
+
+        // inline code
+        markdown = markdown.replace(/`(.*?)`/g, '<code>$1</code>');
+
+        // Erster Absatz
+        markdown = markdown.replace(/^\s*(.*?)\s*$/, '<p>$1</p>');
+
+        // block quotes
+        markdown = markdown.replace(/^\>\s+(.*)$/gm, '<blockquote>$1</blockquote>');
+
+        // horizontal rules
+        markdown = markdown.replace(/(\n)?\n{2,}(?=[^\s].*)$/gm, '<hr>');
+
+        return markdown;
+    }
+
     async function sendMessage() {
       const baseUrl = getBaseUrl();
       const model = modelSelect.value;
@@ -774,6 +812,9 @@
         if (!assistantText) {
           assistantText = '(Leere Antwort erhalten.)';
           assistantContentEl.textContent = assistantText;
+        } else {
+          //markdown formattieren
+          convertMarkdown(assistantText);
         }
 
         messages.push({ role: 'assistant', content: assistantText });
@@ -807,6 +848,7 @@
       }
     }
 
+    //save system prompt
     document.getElementById('save-button').addEventListener('click', function() {
       const textarea = document.getElementById('systemPrompt');
       const text = textarea.value;
@@ -819,30 +861,31 @@
       URL.revokeObjectURL(url);
     });
 
+    //load file to system prompt
     document.getElementById('readFileButton').addEventListener('click', function() {
-            // Erstelle ein FileInput-Element
-            const fileInput = document.createElement('input');
-            fileInput.type = 'file';
-            fileInput.accept = '.txt'; // Nur Textdateien akzeptieren
+        // Erstelle ein FileInput-Element
+        const fileInput = document.createElement('input');
+        fileInput.type = 'file';
+        fileInput.accept = '.txt'; // Nur Textdateien akzeptieren
 
-            // Erstelle ein FileReader-Objekt
-            const reader = new FileReader();
+        // Erstelle ein FileReader-Objekt
+        const reader = new FileReader();
 
-            // Definiere die Funktion, die aufgerufen wird, wenn die Datei gelesen wird
-            reader.onload = function(event) {
-                // Setze den Inhalt des Textareas auf den Inhalt der Datei
-                document.getElementById('fileContent').value = event.target.result;
-            };
+        // Definiere die Funktion, die aufgerufen wird, wenn die Datei gelesen wird
+        reader.onload = function(event) {
+            // Setze den Inhalt des Textareas auf den Inhalt der Datei
+            document.getElementById('fileContent').value = event.target.result;
+        };
 
-            // Füge das FileInput-Element zum Dokument hinzu
-            document.body.appendChild(fileInput);
+        // Füge das FileInput-Element zum Dokument hinzu
+        document.body.appendChild(fileInput);
 
-            // Simuliere einen Klick auf das FileInput-Element
-            fileInput.click();
+        // Simuliere einen Klick auf das FileInput-Element
+        fileInput.click();
 
-            // Entferne das FileInput-Element nach dem Lesen der Datei
-            fileInput.remove();
-        });
+        // Entferne das FileInput-Element nach dem Lesen der Datei
+        fileInput.remove();
+    });
 
     // --- Events ---
     loadModelsBtn.addEventListener('click', loadModels);
