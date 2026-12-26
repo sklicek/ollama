@@ -85,6 +85,25 @@
       resize: vertical;
       line-height: 1.5;
     }
+    .system-prompt-section {
+      margin-top: 14px;
+      padding-top: 14px;
+      border-top: 1px solid var(--border);
+    }
+    .system-prompt-section label {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .system-prompt-section .hint {
+      font-weight: 400;
+      font-size: 0.78rem;
+      color: var(--muted);
+    }
+    .system-prompt-section textarea {
+      min-height: 70px;
+      font-size: 0.9rem;
+    }
     button {
       border: 0;
       border-radius: 8px;
@@ -270,6 +289,17 @@
           <button id="loadModelsBtn" class="btn-secondary" type="button">Modelle laden</button>
         </div>
       </div>
+
+      <div class="system-prompt-section">
+        <label for="systemPrompt">
+          System-Prompt
+          <span class="hint">(optional – wird als Kontext an jede Anfrage angehängt)</span>
+        </label>
+        <textarea id="systemPrompt" placeholder="z. B. Du bist ein hilfsbereiter Assistent, der auf Deutsch antwortet. Antworte knapp und präzise."></textarea>
+        <button id="save-button" class="btn-primary">Speichern</button>
+        <button id="readFileButton" class="btn-secondary">Datei einlesen</button>
+      </div>
+
       <div id="status" class="status">Bereit.</div>
     </div>
 
@@ -316,6 +346,7 @@
     const baseUrlInput = document.getElementById('baseUrl');
     const modelSelect = document.getElementById('model');
     const loadModelsBtn = document.getElementById('loadModelsBtn');
+    const systemPromptEl = document.getElementById('systemPrompt');
     const statusEl = document.getElementById('status');
     const chatEl = document.getElementById('chat');
     const emptyStateEl = document.getElementById('emptyState');
@@ -332,6 +363,10 @@
       return baseUrlInput.value.trim().replace(/\/+$/, '');
     }
 
+    function getSystemPrompt() {
+      return systemPromptEl.value.trim();
+    }
+
     function setStatus(text, type) {
       statusEl.textContent = text;
       statusEl.className = 'status' + (type ? ' ' + type : '');
@@ -344,6 +379,7 @@
       promptInput.disabled = busy;
       modelSelect.disabled = busy;
       baseUrlInput.disabled = busy;
+      systemPromptEl.disabled = busy;
       fileInput.disabled = busy;
       removeFileBtn.disabled = busy;
     }
@@ -418,7 +454,6 @@
             throw new Error('Bild ist zu groß (max. ' + formatBytes(maxImageSize) + ').');
           }
           const dataUrl = await readFileAsDataURL(file);
-          // Ollama erwartet base64 ohne "data:...;base64," Prefix
           const base64 = dataUrl.split(',')[1] || '';
           if (!base64) throw new Error('Bild konnte nicht in Base64 umgewandelt werden.');
           selectedFile = {
@@ -444,12 +479,10 @@
           };
           setStatus('Textdatei ausgewählt: ' + file.name, 'ok');
         } else {
-          // Fallback: versuchen als Text zu lesen (z. B. unbekannte Endung)
           if (file.size > maxTextSize) {
             throw new Error('Dateityp nicht unterstützt oder Datei zu groß. Bitte eine Textdatei oder ein Bild verwenden.');
           }
           const text = await readFileAsText(file);
-          // Einfache Binär-Heuristik: viele Nullbytes => wahrscheinlich binär
           const sample = text.slice(0, 2000);
           let nulls = 0;
           for (let i = 0; i < sample.length; i++) {
@@ -555,11 +588,9 @@
           modelSelect.appendChild(opt);
         });
 
-        // Vorherige Auswahl wiederherstellen, falls vorhanden
         if (previous && models.some(function (m) { return m.name === previous; })) {
           modelSelect.value = previous;
         } else {
-          // Erstes Modell automatisch wählen
           modelSelect.value = models[0].name;
         }
 
@@ -579,6 +610,7 @@
       const baseUrl = getBaseUrl();
       const model = modelSelect.value;
       const prompt = promptInput.value.trim();
+      const systemPrompt = getSystemPrompt();
 
       if (!baseUrl) {
         setStatus('Bitte eine gültige Ollama-URL eingeben.', 'error');
@@ -602,14 +634,12 @@
       if (selectedFile) {
         attachmentLabel = selectedFile.name + ' (' + (selectedFile.kind === 'image' ? 'Bild' : 'Text') + ')';
         if (selectedFile.kind === 'image') {
-          // Bild als Base64 für Ollama mitsenden
           apiMessage.images = [selectedFile.content];
           if (!apiContent) {
             apiContent = 'Bitte analysiere die angehängte Datei.';
             displayText = apiContent;
           }
         } else {
-          // Textdatei-Inhalt in die Nachricht einbetten
           const fileBlock =
             'Dateiname: ' + selectedFile.name + '\n' +
             'Dateityp: ' + selectedFile.type + '\n' +
@@ -648,12 +678,19 @@
       const startedAt = performance.now();
 
       try {
+        // API-Nachrichten aufbauen: System-Prompt als erste Nachricht voranstellen
+        const apiMessages = [];
+        if (systemPrompt) {
+          apiMessages.push({ role: 'system', content: systemPrompt });
+        }
+        apiMessages.push(...messages);
+
         const res = await fetch(baseUrl + '/api/chat', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             model: model,
-            messages: messages,
+            messages: apiMessages,
             stream: true
           }),
           signal: abortController.signal
@@ -682,7 +719,7 @@
 
           buffer += decoder.decode(value, { stream: true });
           const lines = buffer.split('\n');
-          buffer = lines.pop(); // unvollständige Zeile behalten
+          buffer = lines.pop();
 
           for (const line of lines) {
             const trimmed = line.trim();
@@ -720,7 +757,6 @@
           }
         }
 
-        // Restpuffer verarbeiten (falls letzte Zeile ohne Newline)
         const tail = buffer.trim();
         if (tail) {
           try {
@@ -731,7 +767,7 @@
               assistantContentEl.textContent = assistantText;
             }
           } catch (_) {
-            // ignorieren, wenn unvollständig
+            // ignorieren
           }
         }
 
@@ -756,8 +792,6 @@
           assistantContentEl.textContent = msg;
           assistantContentEl.parentElement.classList.add('error');
           assistantContentEl.parentElement.classList.remove('assistant');
-          // Fehlgeschlagene Assistant-Platzhalter-Nachricht nicht in den Verlauf übernehmen
-          // (die User-Nachricht bleibt, damit man es erneut versuchen kann)
           setStatus(msg, 'error');
         }
       } finally {
@@ -772,6 +806,43 @@
         abortController.abort();
       }
     }
+
+    document.getElementById('save-button').addEventListener('click', function() {
+      const textarea = document.getElementById('systemPrompt');
+      const text = textarea.value;
+      const blob = new Blob([text], {type: 'text/plain'});
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'datei.txt';
+      a.click();
+      URL.revokeObjectURL(url);
+    });
+
+    document.getElementById('readFileButton').addEventListener('click', function() {
+            // Erstelle ein FileInput-Element
+            const fileInput = document.createElement('input');
+            fileInput.type = 'file';
+            fileInput.accept = '.txt'; // Nur Textdateien akzeptieren
+
+            // Erstelle ein FileReader-Objekt
+            const reader = new FileReader();
+
+            // Definiere die Funktion, die aufgerufen wird, wenn die Datei gelesen wird
+            reader.onload = function(event) {
+                // Setze den Inhalt des Textareas auf den Inhalt der Datei
+                document.getElementById('fileContent').value = event.target.result;
+            };
+
+            // Füge das FileInput-Element zum Dokument hinzu
+            document.body.appendChild(fileInput);
+
+            // Simuliere einen Klick auf das FileInput-Element
+            fileInput.click();
+
+            // Entferne das FileInput-Element nach dem Lesen der Datei
+            fileInput.remove();
+        });
 
     // --- Events ---
     loadModelsBtn.addEventListener('click', loadModels);
