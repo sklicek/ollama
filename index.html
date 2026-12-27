@@ -607,43 +607,53 @@
       }
     }
 
-    //markdown in html konvertieren
     function convertMarkdown(markdown) {
-        // Überschriften
-        markdown = markdown.replace(/^(#{1,6})\s+(.*)$/gm, '<h$1>$2</h$1>');
+      // Überschriften
+      markdown = markdown.replace(/^(#{1,6})\s+(.*)$/gm, '<h$1>$2</h$1>');
 
-        // Links
-        markdown = markdown.replace(/\[(.*?)\]\((.*?)\)/g, '<a href="$2">$1</a>');
+      // Links
+      markdown = markdown.replace(/\[(.*?)\]\((.*?)\)/g, '<a href="$2">$1</a>');
 
-        // Fett
-        markdown = markdown.replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>');
+      // Fett
+      markdown = markdown.replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>');
 
-        // Kursiv
-        markdown = markdown.replace(/\*(.*?)\*/g, '<em>$1</em>');
+      // Kursiv
+      markdown = markdown.replace(/\*(.*?)\*/g, '<em>$1</em>');
 
-        // Liste
-        markdown = markdown.replace(/^\s*-\s+(.*)$/gm, '<li>$1</li>');
-        markdown = markdown.replace(/^\s*1\.\s+(.*)$/gm, '<li>$1</li>');
-        markdown = markdown.replace(/<li>(.*?)<\/li>/g, '<ul>$1</ul>');
+      // Liste
+      markdown = markdown.replace(/^\s*-\s+(.*)$/gm, '<li>$1</li>');
+      markdown = markdown.replace(/^\s*1\.\s+(.*)$/gm, '<li>$1</li>');
+      markdown = markdown.replace(/<li>(.*?)<\/li>/g, '<ul>$1</ul>');
 
-        // Absätze
-        markdown = markdown.replace(/\n\n/g, '</p><p>');
+      // Absätze
+      markdown = markdown.replace(/\n\n/g, '</p><p>');
 
-        // inline code
-        markdown = markdown.replace(/`(.*?)`/g, '<code>$1</code>');
+      // inline code
+      markdown = markdown.replace(/`(.*?)`/g, '<code>$1</code>');
 
-        // Erster Absatz
-        markdown = markdown.replace(/^\s*(.*?)\s*$/, '<p>$1</p>');
+      // Erster Absatz
+      markdown = markdown.replace(/^\s*(.*?)\s*$/, '<p>$1</p>');
 
-        // block quotes
-        markdown = markdown.replace(/^\>\s+(.*)$/gm, '<blockquote>$1</blockquote>');
+      // block quotes
+      markdown = markdown.replace(/^\>\s+(.*)$/gm, '<blockquote>$1</blockquote>');
 
-        // horizontal rules
-        markdown = markdown.replace(/(\n)?\n{2,}(?=[^\s].*)$/gm, '<hr>');
+      // horizontal rules
+      markdown = markdown.replace(/(\n)?\n{2,}(?=[^\s].*)$/gm, '<hr>');
 
-        return markdown;
-    }
+      // Code Blöcke
+      markdown = markdown.replace(/(```[\s\S]*?```)/g, function(match) {
+          const language = match.split('```')[1].trim();
+          const code = match.split('```')[2].trim();
+          return `<pre><code class="language-${language}">${code}</code></pre>`;
+      });
 
+      // Headline und Absatz kombinieren
+      markdown = markdown.replace(/(<h[1-6].*?><p.*?>)(.*?)(<\/p><\/h[1-6]>)/g, '$1$2$3');
+
+      return markdown;
+  }
+ 
+    // ersetzt die placeholders in der template mit den Daten
     async function sendMessage() {
       const baseUrl = getBaseUrl();
       const model = modelSelect.value;
@@ -861,31 +871,51 @@
       URL.revokeObjectURL(url);
     });
 
-    //load file to system prompt
-    document.getElementById('readFileButton').addEventListener('click', function() {
-        // Erstelle ein FileInput-Element
-        const fileInput = document.createElement('input');
-        fileInput.type = 'file';
-        fileInput.accept = '.txt'; // Nur Textdateien akzeptieren
+ document.getElementById('readFileButton').addEventListener('click', function() {
+  // Erstelle ein FileInput-Element
+  const fileInput = document.createElement('input');
+  fileInput.type = 'file';
+  fileInput.accept = '.txt'; // Nur Textdateien akzeptieren
 
-        // Erstelle ein FileReader-Objekt
-        const reader = new FileReader();
+  // Erstelle ein FileReader-Objekt
+  const reader = new FileReader();
 
-        // Definiere die Funktion, die aufgerufen wird, wenn die Datei gelesen wird
-        reader.onload = function(event) {
-            // Setze den Inhalt des Textareas auf den Inhalt der Datei
-            document.getElementById('fileContent').value = event.target.result;
-        };
+  // Definiere die Funktion, die aufgerufen wird, wenn die Datei gelesen wird
+  reader.onload = function(event) {
+    try {
+      // Setze den Inhalt des Textareas in das Feld 'systemPrompt'
+      document.getElementById('systemPrompt').value = event.target.result;
+      console.log('Datei erfolgreich gelesen und geladen.');
+    } catch (error) {
+      console.error('Fehler beim Setzen des Inhalts des Textareas:', error);
+    }
+  };
 
-        // Füge das FileInput-Element zum Dokument hinzu
-        document.body.appendChild(fileInput);
+  // Definiere die Funktion, die aufgerufen wird, wenn ein Fehler beim Lesen der Datei auftritt
+  reader.onerror = function(event) {
+    console.error('Fehler beim Lesen der Datei:', event.target.error);
+  };
 
-        // Simuliere einen Klick auf das FileInput-Element
-        fileInput.click();
+  // Definiere die Funktion, die aufgerufen wird, wenn eine Datei ausgewählt wird
+  fileInput.onchange = function(event) {
+    const file = event.target.files[0];
+    if (file) {
+      console.log('Datei ausgewählt:', file.name);
+      reader.readAsText(file);
+    } else {
+      console.log('Keine Datei ausgewählt.');
+    }
+  };
 
-        // Entferne das FileInput-Element nach dem Lesen der Datei
-        fileInput.remove();
-    });
+  // Füge das FileInput-Element zum Dokument hinzu
+  document.body.appendChild(fileInput);
+
+  // Simuliere einen Klick auf das FileInput-Element
+  fileInput.click();
+
+  // Entferne das FileInput-Element nach dem Lesen der Datei
+  fileInput.remove();
+});
 
     // --- Events ---
     loadModelsBtn.addEventListener('click', loadModels);
