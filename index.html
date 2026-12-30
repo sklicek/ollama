@@ -217,7 +217,7 @@
       padding: 12px 14px;
       border-radius: 10px;
       border: 1px solid #e5e7eb;
-      white-space: pre-wrap;
+      white-space: normal;
       word-wrap: break-word;
     }
     .msg:last-child { margin-bottom: 0; }
@@ -242,6 +242,12 @@
       border-color: #fecaca;
       color: #991b1b;
     }
+    .msg .content > :first-child { margin-top: 0; }
+
+    .msg .content > :last-child { margin-bottom: 0; }
+
+    .msg pre { overflow-x: auto; padding: 10px; border-radius: 8px; }
+    
     .meta {
       margin-top: 10px;
       font-size: 0.82rem;
@@ -607,52 +613,105 @@
       }
     }
 
+    function escapeHtml(str) {
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    function isSafeUrl(url) {
+      const trimmed = url.trim();
+      return /^(https?:\/\/|mailto:|\/|#)/i.test(trimmed);
+    }
+
     function convertMarkdown(markdown) {
-      // Überschriften
-      markdown = markdown.replace(/^(#{1,6})\s+(.*)$/gm, '<h$1>$2</h$1>');
+      if (!markdown) return '';
 
-      // Links
-      markdown = markdown.replace(/\[(.*?)\]\((.*?)\)/g, '<a href="$2">$1</a>');
+      // 1. Codeblöcke zuerst sichern (inkl. Streaming-Fallback für noch nicht geschlossene ```)
+      const codeBlocks = [];
+      let text = String(markdown).replace(/\r\n/g, '\n');
 
-      // Fett
-      markdown = markdown.replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>');
-
-      // Kursiv
-      markdown = markdown.replace(/\*(.*?)\*/g, '<em>$1</em>');
-
-      // Liste
-      markdown = markdown.replace(/^\s*-\s+(.*)$/gm, '<li>$1</li>');
-      markdown = markdown.replace(/^\s*1\.\s+(.*)$/gm, '<li>$1</li>');
-      markdown = markdown.replace(/<li>(.*?)<\/li>/g, '<ul>$1</ul>');
-
-      // Absätze
-      markdown = markdown.replace(/\n\n/g, '</p><p>');
-
-      // inline code
-      markdown = markdown.replace(/`(.*?)`/g, '<code>$1</code>');
-
-      // Erster Absatz
-      markdown = markdown.replace(/^\s*(.*?)\s*$/, '<p>$1</p>');
-
-      // block quotes
-      markdown = markdown.replace(/^\>\s+(.*)$/gm, '<blockquote>$1</blockquote>');
-
-      // horizontal rules
-      markdown = markdown.replace(/(\n)?\n{2,}(?=[^\s].*)$/gm, '<hr>');
-
-      // Code Blöcke
-      markdown = markdown.replace(/(```[\s\S]*?```)/g, function(match) {
-          const language = match.split('```')[1].trim();
-          const code = match.split('```')[2].trim();
-          return `<pre><code class="language-${language}">${code}</code></pre>`;
+      text = text.replace(/```([a-zA-Z0-9_-]*)\n([\s\S]*?)```/g, function (_, lang, code) {
+        const idx = codeBlocks.length;
+        const safeLang = lang ? ` class="language-${escapeHtml(lang)}"` : '';
+        codeBlocks.push(`<pre><code${safeLang}>${escapeHtml(code.replace(/\n+$/, ''))}</code></pre>`);
+        return `\n@@CODEBLOCK_${idx}@@\n`;
       });
 
-      // Headline und Absatz kombinieren
-      markdown = markdown.replace(/(<h[1-6].*?><p.*?>)(.*?)(<\/p><\/h[1-6]>)/g, '$1$2$3');
+      // 2. Inline-Code sichern
+      const inlineCodes = [];
+      text = text.replace(/`([^`\n]+)`/g, function (_, code) {
+        const idx = inlineCodes.length;
+        inlineCodes.push(`<code>${escapeHtml(code)}</code>`);
+        return `@@INLINECODE_${idx}@@`;
+      });
 
-      return markdown;
-  }
+      // 3. Restliches HTML escapen
+      text = escapeHtml(text);
+
+      // 4. Überschriften (# bis ######)
+      text = text.replace(/^(#{1,6})\s+(.+)$/gm, function (_, hashes, title) {
+        const level = hashes.length;
+        return `<h${level}>${title}</h${level}>`;
+      });
+
+      // 5. Trennlinien & Blockquotes
+      text = text.replace(/^(?:---|\*\*\*|___)\s*$/gm, '<hr>');
+      text = text.replace(/^&gt;\s?(.*)$/gm, '<blockquote>$1</blockquote>');
+
+      // 6. Links (nur sichere Schemata zulassen)
+      text = text.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, function (_, label, url) {
+        const unescapedUrl = url.replace(/&amp;/g, '&');
+        if (!isSafeUrl(unescapedUrl)) return label;
+        return `<a href="${escapeHtml(unescapedUrl)}" target="_blank" rel="noopener noreferrer">${label}</a>`;
+      });
+
+      // 7. Fett & Kursiv
+      text = text.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
+      text = text.replace(/(^|[^*])\*(?!\*)([^*\n]+)\*(?!\*)/g, '$1<em>$2</em>');
+
+      // 8. Listen zusammenfassen (Bullet & Nummeriert)
+      text = text.replace(/(?:^[ \t]*[-*+]\s+.+(?:\n|$))+/gm, function (block) {
+        const items = block
+          .trim()
+          .split('\n')
+          .map(line => '<li>' + line.replace(/^[ \t]*[-*+]\s+/, '') + '</li>')
+          .join('');
+        return `<ul>${items}</ul>`;
+      });
+
+      text = text.replace(/(?:^[ \t]*\d+\.\s+.+(?:\n|$))+/gm, function (block) {
+        const items = block
+          .trim()
+          .split('\n')
+          .map(line => '<li>' + line.replace(/^[ \t]*\d+\.\s+/, '') + '</li>')
+          .join('');
+        return `<ol>${items}</ol>`;
+      });
+
+      // 9. Absätze bilden
+      text = text
+        .split(/\n{2,}/)
+        .map(part => {
+          const trimmed = part.trim();
+          if (!trimmed) return '';
+          if (/^<(?:h[1-6]|ul|ol|pre|blockquote|hr)\b/.test(trimmed) || /^@@CODEBLOCK_\d+@@$/.test(trimmed)) {
+            return trimmed;
+          }
+          return `<p>${trimmed.replace(/\n/g, '<br>')}</p>`;
+        })
+        .join('\n');
+
+      // 10. Platzhalter wieder einsetzen
+      text = text.replace(/@@INLINECODE_(\d+)@@/g, (_, i) => inlineCodes[Number(i)] || '');
+      text = text.replace(/@@CODEBLOCK_(\d+)@@/g, (_, i) => codeBlocks[Number(i)] || '');
+
+      return text;
+    }
  
+    // ersetzt die placeholders in der template mit den Daten
     // ersetzt die placeholders in der template mit den Daten
     async function sendMessage() {
       const baseUrl = getBaseUrl();
@@ -787,7 +846,7 @@
 
             if (chunk.message && typeof chunk.message.content === 'string') {
               assistantText += chunk.message.content;
-              assistantContentEl.textContent = assistantText;
+              assistantContentEl.innerHTML = convertMarkdown(assistantText);
               chatEl.scrollTop = chatEl.scrollHeight;
             }
 
@@ -812,7 +871,7 @@
             if (chunk.error) throw new Error(chunk.error);
             if (chunk.message && typeof chunk.message.content === 'string') {
               assistantText += chunk.message.content;
-              assistantContentEl.textContent = assistantText;
+              assistantContentEl.innerHTML = convertMarkdown(assistantText);
             }
           } catch (_) {
             // ignorieren
@@ -823,8 +882,7 @@
           assistantText = '(Leere Antwort erhalten.)';
           assistantContentEl.textContent = assistantText;
         } else {
-          //markdown formattieren
-          convertMarkdown(assistantText);
+          assistantContentEl.innerHTML = convertMarkdown(assistantText);
         }
 
         messages.push({ role: 'assistant', content: assistantText });
@@ -832,8 +890,9 @@
       } catch (err) {
         if (err.name === 'AbortError') {
           if (assistantText) {
-            messages.push({ role: 'assistant', content: assistantText + '\n\n[Antwort abgebrochen]' });
-            assistantContentEl.textContent = assistantText + '\n\n[Antwort abgebrochen]';
+            const abortedText = assistantText + '\n\n[Antwort abgebrochen]';
+            messages.push({ role: 'assistant', content: abortedText });
+            assistantContentEl.innerHTML = convertMarkdown(abortedText);
           } else {
             assistantContentEl.textContent = '[Antwort abgebrochen]';
           }
