@@ -61,6 +61,14 @@
       gap: 12px;
       align-items: end;
     }
+    .settings-extra {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(220px, 1fr));
+      gap: 12px;
+      margin-top: 12px;
+      padding-top: 12px;
+      border-top: 1px solid var(--border);
+    }
     label {
       display: block;
       font-size: 0.85rem;
@@ -247,7 +255,7 @@
     .msg .content > :last-child { margin-bottom: 0; }
 
     .msg pre { overflow-x: auto; padding: 10px; border-radius: 8px; }
-    
+
     .meta {
       margin-top: 10px;
       font-size: 0.82rem;
@@ -267,7 +275,7 @@
       border-radius: 4px;
     }
     @media (max-width: 760px) {
-      .settings { grid-template-columns: 1fr; }
+      .settings, .settings-extra { grid-template-columns: 1fr; }
       .btn-row { align-items: stretch; }
       .btn-row button { width: 100%; }
     }
@@ -297,14 +305,27 @@
         </div>
       </div>
 
+      <div class="settings-extra">
+        <div>
+          <label for="temperature">Temperature</label>
+          <input type="range" id="temperature" min="0" max="2" step="0.01" value="0.7" style="width:100%;">
+          <div class="meta" id="tempLabel">0.70</div>
+        </div>
+        <div>
+          <label for="numCtx">Context-Länge (num_ctx)</label>
+          <input type="range" id="numCtx" min="512" max="131072" step="512" value="4096" style="width:100%;">
+          <div class="meta" id="numCtxLabel">4.096 Tokens</div>
+        </div>
+      </div>
+
       <div class="system-prompt-section">
         <label for="systemPrompt">
           System-Prompt
           <span class="hint">(optional – wird als Kontext an jede Anfrage angehängt)</span>
         </label>
         <textarea id="systemPrompt" placeholder="z. B. Du bist ein hilfsbereiter Assistent, der auf Deutsch antwortet. Antworte knapp und präzise."></textarea>
-        <button id="save-button" class="btn-primary">Speichern</button>
-        <button id="readFileButton" class="btn-secondary">Datei einlesen</button>
+        <button id="save-button" class="btn-primary" type="button">Speichern</button>
+        <button id="readFileButton" class="btn-secondary" type="button">Datei einlesen</button>
       </div>
 
       <div id="status" class="status">Bereit.</div>
@@ -349,9 +370,20 @@
     let abortController = null;
     let selectedFile = null; // { name, type, size, kind: 'image'|'text', content: string, dataUrl?: string }
 
+    const STORAGE_KEYS = {
+      baseUrl: 'ollama_base_url',
+      systemPrompt: 'ollama_system_prompt',
+      temperature: 'ollama_temperature',
+      numCtx: 'ollama_num_ctx'
+    };
+
     // --- Elemente ---
     const baseUrlInput = document.getElementById('baseUrl');
     const modelSelect = document.getElementById('model');
+    const tempInput = document.getElementById('temperature');
+    const tempLabelEl = document.getElementById('tempLabel');
+    const numCtxInput = document.getElementById('numCtx');
+    const numCtxLabelEl = document.getElementById('numCtxLabel');
     const loadModelsBtn = document.getElementById('loadModelsBtn');
     const systemPromptEl = document.getElementById('systemPrompt');
     const statusEl = document.getElementById('status');
@@ -365,6 +397,84 @@
     const sendBtn = document.getElementById('sendBtn');
     const stopBtn = document.getElementById('stopBtn');
     const clearBtn = document.getElementById('clearBtn');
+
+    function safeStorageGet(key) {
+      try {
+        return localStorage.getItem(key);
+      } catch (_) {
+        return null;
+      }
+    }
+
+    function safeStorageSet(key, value) {
+      try {
+        localStorage.setItem(key, value);
+      } catch (_) {
+        // ignorieren (z. B. eingeschränkter Speicher)
+      }
+    }
+
+    function getTemperature() {
+      const parsed = parseFloat(tempInput.value);
+      const min = parseFloat(tempInput.min) || 0;
+      const max = parseFloat(tempInput.max) || 2;
+      if (!Number.isFinite(parsed)) return 0.7;
+      return Math.min(max, Math.max(min, parsed));
+    }
+
+    function updateTempLabel() {
+      const temp = getTemperature();
+      tempInput.value = String(temp);
+      tempLabelEl.textContent = temp.toFixed(2);
+    }
+
+    function getNumCtx() {
+      const parsed = parseInt(numCtxInput.value, 10);
+      const min = parseInt(numCtxInput.min, 10) || 512;
+      const max = parseInt(numCtxInput.max, 10) || 131072;
+      if (!Number.isFinite(parsed)) return 4096;
+      return Math.min(max, Math.max(min, parsed));
+    }
+
+    function updateNumCtxLabel() {
+      const ctx = getNumCtx();
+      numCtxInput.value = String(ctx);
+      numCtxLabelEl.textContent = ctx.toLocaleString('de-DE') + ' Tokens';
+    }
+
+    function restoreSettings() {
+      const savedBaseUrl = safeStorageGet(STORAGE_KEYS.baseUrl);
+      if (savedBaseUrl !== null && savedBaseUrl.trim() !== '') {
+        baseUrlInput.value = savedBaseUrl;
+      }
+
+      const savedSystemPrompt = safeStorageGet(STORAGE_KEYS.systemPrompt);
+      if (savedSystemPrompt !== null) {
+        systemPromptEl.value = savedSystemPrompt;
+      }
+
+      const savedTemp = safeStorageGet(STORAGE_KEYS.temperature);
+      if (savedTemp !== null) {
+        const parsed = parseFloat(savedTemp);
+        const min = parseFloat(tempInput.min) || 0;
+        const max = parseFloat(tempInput.max) || 2;
+        if (Number.isFinite(parsed)) {
+          tempInput.value = String(Math.min(max, Math.max(min, parsed)));
+        }
+      }
+      updateTempLabel();
+
+      const savedNumCtx = safeStorageGet(STORAGE_KEYS.numCtx);
+      if (savedNumCtx !== null) {
+        const parsed = parseInt(savedNumCtx, 10);
+        const min = parseInt(numCtxInput.min, 10) || 512;
+        const max = parseInt(numCtxInput.max, 10) || 131072;
+        if (Number.isFinite(parsed)) {
+          numCtxInput.value = String(Math.min(max, Math.max(min, parsed)));
+        }
+      }
+      updateNumCtxLabel();
+    }
 
     function getBaseUrl() {
       return baseUrlInput.value.trim().replace(/\/+$/, '');
@@ -385,6 +495,8 @@
       stopBtn.disabled = !busy;
       promptInput.disabled = busy;
       modelSelect.disabled = busy;
+      tempInput.disabled = busy;
+      numCtxInput.disabled = busy;
       baseUrlInput.disabled = busy;
       systemPromptEl.disabled = busy;
       fileInput.disabled = busy;
@@ -710,14 +822,14 @@
 
       return text;
     }
- 
-    // ersetzt die placeholders in der template mit den Daten
-    // ersetzt die placeholders in der template mit den Daten
+
     async function sendMessage() {
       const baseUrl = getBaseUrl();
       const model = modelSelect.value;
       const prompt = promptInput.value.trim();
       const systemPrompt = getSystemPrompt();
+      const temperature = getTemperature();
+      const numCtx = getNumCtx();
 
       if (!baseUrl) {
         setStatus('Bitte eine gültige Ollama-URL eingeben.', 'error');
@@ -798,6 +910,10 @@
           body: JSON.stringify({
             model: model,
             messages: apiMessages,
+            options: {
+              temperature: temperature,
+              num_ctx: numCtx
+            },
             stream: true
           }),
           signal: abortController.signal
@@ -917,11 +1033,10 @@
       }
     }
 
-    //save system prompt
+    // Save system prompt as file
     document.getElementById('save-button').addEventListener('click', function() {
-      const textarea = document.getElementById('systemPrompt');
-      const text = textarea.value;
-      const blob = new Blob([text], {type: 'text/plain'});
+      const text = systemPromptEl.value;
+      const blob = new Blob([text], { type: 'text/plain' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
@@ -930,53 +1045,70 @@
       URL.revokeObjectURL(url);
     });
 
- document.getElementById('readFileButton').addEventListener('click', function() {
-  // Erstelle ein FileInput-Element
-  const fileInput = document.createElement('input');
-  fileInput.type = 'file';
-  fileInput.accept = '.txt'; // Nur Textdateien akzeptieren
+    document.getElementById('readFileButton').addEventListener('click', function() {
+      const picker = document.createElement('input');
+      picker.type = 'file';
+      picker.accept = '.txt';
 
-  // Erstelle ein FileReader-Objekt
-  const reader = new FileReader();
+      const reader = new FileReader();
 
-  // Definiere die Funktion, die aufgerufen wird, wenn die Datei gelesen wird
-  reader.onload = function(event) {
-    try {
-      // Setze den Inhalt des Textareas in das Feld 'systemPrompt'
-      document.getElementById('systemPrompt').value = event.target.result;
-      console.log('Datei erfolgreich gelesen und geladen.');
-    } catch (error) {
-      console.error('Fehler beim Setzen des Inhalts des Textareas:', error);
+      reader.onload = function(event) {
+        try {
+          systemPromptEl.value = event.target.result;
+          safeStorageSet(STORAGE_KEYS.systemPrompt, systemPromptEl.value);
+          console.log('Datei erfolgreich gelesen und geladen.');
+        } catch (error) {
+          console.error('Fehler beim Setzen des Inhalts des Textareas:', error);
+        }
+      };
+
+      reader.onerror = function(event) {
+        console.error('Fehler beim Lesen der Datei:', event.target.error);
+      };
+
+      picker.onchange = function(event) {
+        const file = event.target.files[0];
+        if (file) {
+          console.log('Datei ausgewählt:', file.name);
+          reader.readAsText(file);
+        } else {
+          console.log('Keine Datei ausgewählt.');
+        }
+      };
+
+      document.body.appendChild(picker);
+      picker.click();
+      picker.remove();
+    });
+
+    // --- Events & Persistenz ---
+    function handleTemperatureChange() {
+      updateTempLabel();
+      safeStorageSet(STORAGE_KEYS.temperature, String(getTemperature()));
     }
-  };
 
-  // Definiere die Funktion, die aufgerufen wird, wenn ein Fehler beim Lesen der Datei auftritt
-  reader.onerror = function(event) {
-    console.error('Fehler beim Lesen der Datei:', event.target.error);
-  };
-
-  // Definiere die Funktion, die aufgerufen wird, wenn eine Datei ausgewählt wird
-  fileInput.onchange = function(event) {
-    const file = event.target.files[0];
-    if (file) {
-      console.log('Datei ausgewählt:', file.name);
-      reader.readAsText(file);
-    } else {
-      console.log('Keine Datei ausgewählt.');
+    function handleNumCtxChange() {
+      updateNumCtxLabel();
+      safeStorageSet(STORAGE_KEYS.numCtx, String(getNumCtx()));
     }
-  };
 
-  // Füge das FileInput-Element zum Dokument hinzu
-  document.body.appendChild(fileInput);
+    tempInput.addEventListener('input', handleTemperatureChange);
+    tempInput.addEventListener('change', handleTemperatureChange);
 
-  // Simuliere einen Klick auf das FileInput-Element
-  fileInput.click();
+    numCtxInput.addEventListener('input', handleNumCtxChange);
+    numCtxInput.addEventListener('change', handleNumCtxChange);
 
-  // Entferne das FileInput-Element nach dem Lesen der Datei
-  fileInput.remove();
-});
+    baseUrlInput.addEventListener('input', function() {
+      safeStorageSet(STORAGE_KEYS.baseUrl, baseUrlInput.value);
+    });
+    baseUrlInput.addEventListener('change', function() {
+      safeStorageSet(STORAGE_KEYS.baseUrl, getBaseUrl());
+    });
 
-    // --- Events ---
+    systemPromptEl.addEventListener('input', function() {
+      safeStorageSet(STORAGE_KEYS.systemPrompt, systemPromptEl.value);
+    });
+
     loadModelsBtn.addEventListener('click', loadModels);
     sendBtn.addEventListener('click', sendMessage);
     stopBtn.addEventListener('click', stopGeneration);
@@ -995,7 +1127,8 @@
       }
     });
 
-    // Beim Laden automatisch Modelle versuchen zu laden
+    // Einstellungen wiederherstellen und beim Laden automatisch Modelle versuchen zu laden
+    restoreSettings();
     loadModels();
   </script>
 </body>
