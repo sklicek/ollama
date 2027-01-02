@@ -63,7 +63,7 @@
     }
     .settings-extra {
       display: grid;
-      grid-template-columns: repeat(2, minmax(220px, 1fr));
+      grid-template-columns: repeat(3, minmax(180px, 1fr));
       gap: 12px;
       margin-top: 12px;
       padding-top: 12px;
@@ -250,10 +250,28 @@
       border-color: #fecaca;
       color: #991b1b;
     }
+    .msg .thinking {
+      margin-bottom: 10px;
+      border: 1px solid #dbe3ef;
+      border-radius: 8px;
+      background: #ffffff;
+      padding: 8px 10px;
+      font-size: 0.88rem;
+      color: #4b5563;
+    }
+    .msg .thinking summary {
+      cursor: pointer;
+      font-weight: 600;
+      color: #374151;
+    }
+    .msg .thinking-body {
+      margin-top: 8px;
+      white-space: pre-wrap;
+      font-family: var(--mono);
+      font-size: 0.82rem;
+    }
     .msg .content > :first-child { margin-top: 0; }
-
     .msg .content > :last-child { margin-bottom: 0; }
-
     .msg pre { overflow-x: auto; padding: 10px; border-radius: 8px; }
 
     .meta {
@@ -316,6 +334,18 @@
           <input type="range" id="numCtx" min="512" max="131072" step="512" value="4096" style="width:100%;">
           <div class="meta" id="numCtxLabel">4.096 Tokens</div>
         </div>
+        <div>
+          <label for="reasoningMode">Reasoning (think)</label>
+          <select id="reasoningMode">
+            <option value="auto">Standard (nicht senden)</option>
+            <option value="false">Aus (false)</option>
+            <option value="true">An (true)</option>
+            <option value="low">Niedrig (low)</option>
+            <option value="medium">Mittel (medium)</option>
+            <option value="high">Hoch (high)</option>
+          </select>
+          <div class="meta" id="reasoningLabel">Modell-Standard</div>
+        </div>
       </div>
 
       <div class="system-prompt-section">
@@ -374,7 +404,8 @@
       baseUrl: 'ollama_base_url',
       systemPrompt: 'ollama_system_prompt',
       temperature: 'ollama_temperature',
-      numCtx: 'ollama_num_ctx'
+      numCtx: 'ollama_num_ctx',
+      reasoning: 'ollama_think'
     };
 
     // --- Elemente ---
@@ -384,6 +415,8 @@
     const tempLabelEl = document.getElementById('tempLabel');
     const numCtxInput = document.getElementById('numCtx');
     const numCtxLabelEl = document.getElementById('numCtxLabel');
+    const reasoningSelect = document.getElementById('reasoningMode');
+    const reasoningLabelEl = document.getElementById('reasoningLabel');
     const loadModelsBtn = document.getElementById('loadModelsBtn');
     const systemPromptEl = document.getElementById('systemPrompt');
     const statusEl = document.getElementById('status');
@@ -442,6 +475,20 @@
       numCtxLabelEl.textContent = ctx.toLocaleString('de-DE') + ' Tokens';
     }
 
+    function getReasoningConfig() {
+      const mode = reasoningSelect.value;
+      if (mode === 'false') return { send: true, value: false, label: 'Deaktiviert' };
+      if (mode === 'true') return { send: true, value: true, label: 'Aktiviert' };
+      if (mode === 'low' || mode === 'medium' || mode === 'high') {
+        return { send: true, value: mode, label: 'Stufe: ' + mode };
+      }
+      return { send: false, value: undefined, label: 'Modell-Standard' };
+    }
+
+    function updateReasoningLabel() {
+      reasoningLabelEl.textContent = getReasoningConfig().label;
+    }
+
     function restoreSettings() {
       const savedBaseUrl = safeStorageGet(STORAGE_KEYS.baseUrl);
       if (savedBaseUrl !== null && savedBaseUrl.trim() !== '') {
@@ -474,6 +521,12 @@
         }
       }
       updateNumCtxLabel();
+
+      const savedReasoning = safeStorageGet(STORAGE_KEYS.reasoning);
+      if (savedReasoning !== null && Array.from(reasoningSelect.options).some(o => o.value === savedReasoning)) {
+        reasoningSelect.value = savedReasoning;
+      }
+      updateReasoningLabel();
     }
 
     function getBaseUrl() {
@@ -497,6 +550,7 @@
       modelSelect.disabled = busy;
       tempInput.disabled = busy;
       numCtxInput.disabled = busy;
+      reasoningSelect.disabled = busy;
       baseUrlInput.disabled = busy;
       systemPromptEl.disabled = busy;
       fileInput.disabled = busy;
@@ -564,8 +618,8 @@
         return;
       }
 
-      const maxTextSize = 2 * 1024 * 1024;   // 2 MB für Text
-      const maxImageSize = 10 * 1024 * 1024; // 10 MB für Bilder
+      const maxTextSize = 2 * 1024 * 1024;
+      const maxImageSize = 10 * 1024 * 1024;
 
       try {
         if (isImageFile(file)) {
@@ -641,11 +695,27 @@
       const roleEl = document.createElement('span');
       roleEl.className = 'role';
       roleEl.textContent = roleLabel;
+      div.appendChild(roleEl);
+
+      let thinkingEl = null;
+      if (role === 'assistant') {
+        const details = document.createElement('details');
+        details.className = 'thinking';
+        details.style.display = 'none';
+        const summary = document.createElement('summary');
+        summary.textContent = 'Reasoning / Denkprozess';
+        thinkingEl = document.createElement('div');
+        thinkingEl.className = 'thinking-body';
+        details.appendChild(summary);
+        details.appendChild(thinkingEl);
+        div.appendChild(details);
+      }
+
       const contentEl = document.createElement('div');
       contentEl.className = 'content';
       contentEl.textContent = content;
-      div.appendChild(roleEl);
       div.appendChild(contentEl);
+
       if (attachmentLabel) {
         const badge = document.createElement('div');
         badge.className = 'attachment-badge';
@@ -655,7 +725,7 @@
       chatEl.appendChild(div);
       ensureEmptyState();
       chatEl.scrollTop = chatEl.scrollHeight;
-      return contentEl;
+      return { contentEl, thinkingEl, containerEl: div };
     }
 
     function clearChat() {
@@ -741,7 +811,6 @@
     function convertMarkdown(markdown) {
       if (!markdown) return '';
 
-      // 1. Codeblöcke zuerst sichern (inkl. Streaming-Fallback für noch nicht geschlossene ```)
       const codeBlocks = [];
       let text = String(markdown).replace(/\r\n/g, '\n');
 
@@ -752,7 +821,6 @@
         return `\n@@CODEBLOCK_${idx}@@\n`;
       });
 
-      // 2. Inline-Code sichern
       const inlineCodes = [];
       text = text.replace(/`([^`\n]+)`/g, function (_, code) {
         const idx = inlineCodes.length;
@@ -760,31 +828,25 @@
         return `@@INLINECODE_${idx}@@`;
       });
 
-      // 3. Restliches HTML escapen
       text = escapeHtml(text);
 
-      // 4. Überschriften (# bis ######)
       text = text.replace(/^(#{1,6})\s+(.+)$/gm, function (_, hashes, title) {
         const level = hashes.length;
         return `<h${level}>${title}</h${level}>`;
       });
 
-      // 5. Trennlinien & Blockquotes
       text = text.replace(/^(?:---|\*\*\*|___)\s*$/gm, '<hr>');
       text = text.replace(/^&gt;\s?(.*)$/gm, '<blockquote>$1</blockquote>');
 
-      // 6. Links (nur sichere Schemata zulassen)
       text = text.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, function (_, label, url) {
         const unescapedUrl = url.replace(/&amp;/g, '&');
         if (!isSafeUrl(unescapedUrl)) return label;
         return `<a href="${escapeHtml(unescapedUrl)}" target="_blank" rel="noopener noreferrer">${label}</a>`;
       });
 
-      // 7. Fett & Kursiv
       text = text.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
       text = text.replace(/(^|[^*])\*(?!\*)([^*\n]+)\*(?!\*)/g, '$1<em>$2</em>');
 
-      // 8. Listen zusammenfassen (Bullet & Nummeriert)
       text = text.replace(/(?:^[ \t]*[-*+]\s+.+(?:\n|$))+/gm, function (block) {
         const items = block
           .trim()
@@ -803,7 +865,6 @@
         return `<ol>${items}</ol>`;
       });
 
-      // 9. Absätze bilden
       text = text
         .split(/\n{2,}/)
         .map(part => {
@@ -816,7 +877,6 @@
         })
         .join('\n');
 
-      // 10. Platzhalter wieder einsetzen
       text = text.replace(/@@INLINECODE_(\d+)@@/g, (_, i) => inlineCodes[Number(i)] || '');
       text = text.replace(/@@CODEBLOCK_(\d+)@@/g, (_, i) => codeBlocks[Number(i)] || '');
 
@@ -830,6 +890,7 @@
       const systemPrompt = getSystemPrompt();
       const temperature = getTemperature();
       const numCtx = getNumCtx();
+      const reasoning = getReasoningConfig();
 
       if (!baseUrl) {
         setStatus('Bitte eine gültige Ollama-URL eingeben.', 'error');
@@ -844,7 +905,6 @@
         return;
       }
 
-      // Benutzer-Nachricht für Anzeige und API aufbauen
       let displayText = prompt;
       let apiContent = prompt;
       let attachmentLabel = '';
@@ -880,14 +940,14 @@
 
       apiMessage.content = apiContent;
 
-      // UI übernehmen
       promptInput.value = '';
       clearSelectedFile();
       messages.push(apiMessage);
       appendMessage('user', displayText, attachmentLabel);
 
-      const assistantContentEl = appendMessage('assistant', '');
+      const { contentEl: assistantContentEl, thinkingEl: assistantThinkingEl, containerEl: assistantContainerEl } = appendMessage('assistant', '');
       let assistantText = '';
+      let thinkingText = '';
       metaEl.textContent = '';
 
       setBusy(true);
@@ -897,25 +957,30 @@
       const startedAt = performance.now();
 
       try {
-        // API-Nachrichten aufbauen: System-Prompt als erste Nachricht voranstellen
         const apiMessages = [];
         if (systemPrompt) {
           apiMessages.push({ role: 'system', content: systemPrompt });
         }
         apiMessages.push(...messages);
 
+        const payload = {
+          model: model,
+          messages: apiMessages,
+          options: {
+            temperature: temperature,
+            num_ctx: numCtx
+          },
+          stream: true
+        };
+
+        if (reasoning.send) {
+          payload.think = reasoning.value;
+        }
+
         const res = await fetch(baseUrl + '/api/chat', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            model: model,
-            messages: apiMessages,
-            options: {
-              temperature: temperature,
-              num_ctx: numCtx
-            },
-            stream: true
-          }),
+          body: JSON.stringify(payload),
           signal: abortController.signal
         });
 
@@ -935,6 +1000,23 @@
         const reader = res.body.getReader();
         const decoder = new TextDecoder();
         let buffer = '';
+
+        const applyChunk = function (chunk) {
+          if (chunk.error) {
+            throw new Error(chunk.error);
+          }
+          if (chunk.message && typeof chunk.message.thinking === 'string' && chunk.message.thinking) {
+            thinkingText += chunk.message.thinking;
+            if (assistantThinkingEl) {
+              assistantThinkingEl.parentElement.style.display = 'block';
+              assistantThinkingEl.textContent = thinkingText;
+            }
+          }
+          if (chunk.message && typeof chunk.message.content === 'string') {
+            assistantText += chunk.message.content;
+            assistantContentEl.innerHTML = convertMarkdown(assistantText);
+          }
+        };
 
         while (true) {
           const { done, value } = await reader.read();
@@ -956,19 +1038,15 @@
               continue;
             }
 
-            if (chunk.error) {
-              throw new Error(chunk.error);
-            }
-
-            if (chunk.message && typeof chunk.message.content === 'string') {
-              assistantText += chunk.message.content;
-              assistantContentEl.innerHTML = convertMarkdown(assistantText);
-              chatEl.scrollTop = chatEl.scrollHeight;
-            }
+            applyChunk(chunk);
+            chatEl.scrollTop = chatEl.scrollHeight;
 
             if (chunk.done) {
               const seconds = ((performance.now() - startedAt) / 1000).toFixed(2);
               const parts = ['Fertig in ' + seconds + ' s'];
+              if (reasoning.send) {
+                parts.push('think: ' + String(reasoning.value));
+              }
               if (typeof chunk.eval_count === 'number') {
                 parts.push('Tokens: ' + chunk.eval_count);
               }
@@ -984,11 +1062,7 @@
         if (tail) {
           try {
             const chunk = JSON.parse(tail);
-            if (chunk.error) throw new Error(chunk.error);
-            if (chunk.message && typeof chunk.message.content === 'string') {
-              assistantText += chunk.message.content;
-              assistantContentEl.innerHTML = convertMarkdown(assistantText);
-            }
+            applyChunk(chunk);
           } catch (_) {
             // ignorieren
           }
@@ -1016,8 +1090,8 @@
         } else {
           const msg = 'Fehler: ' + err.message;
           assistantContentEl.textContent = msg;
-          assistantContentEl.parentElement.classList.add('error');
-          assistantContentEl.parentElement.classList.remove('assistant');
+          assistantContainerEl.classList.add('error');
+          assistantContainerEl.classList.remove('assistant');
           setStatus(msg, 'error');
         }
       } finally {
@@ -1033,7 +1107,6 @@
       }
     }
 
-    // Save system prompt as file
     document.getElementById('save-button').addEventListener('click', function() {
       const text = systemPromptEl.value;
       const blob = new Blob([text], { type: 'text/plain' });
@@ -1092,11 +1165,18 @@
       safeStorageSet(STORAGE_KEYS.numCtx, String(getNumCtx()));
     }
 
+    function handleReasoningChange() {
+      updateReasoningLabel();
+      safeStorageSet(STORAGE_KEYS.reasoning, reasoningSelect.value);
+    }
+
     tempInput.addEventListener('input', handleTemperatureChange);
     tempInput.addEventListener('change', handleTemperatureChange);
 
     numCtxInput.addEventListener('input', handleNumCtxChange);
     numCtxInput.addEventListener('change', handleNumCtxChange);
+
+    reasoningSelect.addEventListener('change', handleReasoningChange);
 
     baseUrlInput.addEventListener('input', function() {
       safeStorageSet(STORAGE_KEYS.baseUrl, baseUrlInput.value);
@@ -1119,7 +1199,6 @@
       setStatus('Dateiauswahl entfernt.', '');
     });
 
-    // Strg+Enter zum Senden
     promptInput.addEventListener('keydown', function (e) {
       if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
         e.preventDefault();
@@ -1127,7 +1206,6 @@
       }
     });
 
-    // Einstellungen wiederherstellen und beim Laden automatisch Modelle versuchen zu laden
     restoreSettings();
     loadModels();
   </script>
